@@ -142,7 +142,7 @@ enum class ModuleId(
     ),
     CLIPBOARD(
         key = "clipboard",
-        title = "Clipboard & Texto Rápido",
+        title = "Clipboard e Texto Rápido",
         description = "Sincronize links, notas e códigos copiados em tempo real.",
         accent = "#6366F1",
         accentTextLight = "#4C3585",
@@ -151,7 +151,7 @@ enum class ModuleId(
     ),
     NOTIFICATIONS(
         key = "notifications",
-        title = "Notificações & SMS",
+        title = "Notificações e SMS",
         description = "Espelhe avisos do sistema e responda mensagens direto do PC.",
         accent = "#E66100",
         accentTextLight = "#B54B00",
@@ -160,7 +160,7 @@ enum class ModuleId(
     ),
     MEDIA(
         key = "media",
-        title = "Controle de Mídia & Volume",
+        title = "Mídia e Volume",
         description = "Controle músicas, vídeos e o mixer de áudio remoto.",
         accent = "#D93870",
         accentTextLight = "#A51D58",
@@ -169,7 +169,7 @@ enum class ModuleId(
     ),
     WEBSHARE(
         key = "webshare",
-        title = "Compartilhamento Web / QR",
+        title = "Compartilhamento Web e QR",
         description = "Crie um servidor HTTP local para enviar a qualquer navegador.",
         accent = "#0891B2",
         accentTextLight = "#0E6F78",
@@ -178,7 +178,7 @@ enum class ModuleId(
     ),
     CALLS(
         key = "calls",
-        title = "Chamadas & Localizar Celular",
+        title = "Chamadas e Localizar Celular",
         description = "Toque no volume máximo e pause mídia ao atender ligações.",
         accent = "#26A269",
         accentTextLight = "#1D7A4F",
