@@ -1,0 +1,2 @@
+-keep class com.modudock.app.data.** { *; }
+-dontwarn org.slf4j.**

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ModuDock</string>
+    <string name="notification_channel_name">Conexão com o PC</string>
+    <string name="notification_channel_description">Mantém a descoberta na rede local e a sessão com o computador ativas.</string>
+    <string name="notification_title">ModuDock</string>
+    <string name="notification_idle">Procurando o computador na rede local…</string>
+</resources>
