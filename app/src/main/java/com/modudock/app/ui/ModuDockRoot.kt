@@ -237,7 +237,7 @@ fun ModuDockRoot(vm: MainViewModel) {
             pairedIds = paired.map { it.id }.toSet(),
             wifiName = wifiName,
             onDismiss = { pairOpen = false },
-            onPair = { host, port, pin -> vm.pair(host, port, pin) },
+            onPair = { hosts, port, pin -> vm.pair(hosts, port, pin) },
             onPairQr = { raw -> vm.pairWithQr(raw) },
             onRefresh = { vm.refreshPeers() },
         )

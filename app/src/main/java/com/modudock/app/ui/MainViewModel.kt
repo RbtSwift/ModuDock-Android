@@ -41,8 +41,8 @@ class MainViewModel(private val repository: ModuDockRepository) : ViewModel() {
     val transfers = repository.transfers
     val events = repository.events
 
-    suspend fun pair(host: String, port: Int, pin: String): PairResult =
-        repository.pair(host, port, pin)
+    suspend fun pair(hosts: List<String>, port: Int, pin: String): PairResult =
+        repository.pair(hosts, port, pin)
 
     suspend fun pairWithQr(raw: String): PairResult = repository.pairWithQr(raw)
 

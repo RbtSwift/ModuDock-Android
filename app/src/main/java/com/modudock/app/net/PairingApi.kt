@@ -6,6 +6,9 @@ import com.modudock.app.data.PairedDevice
 import com.modudock.app.data.Protocol
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -43,12 +46,29 @@ object PairingApi {
         }.getOrNull()
     }
 
+    /**
+     * Testa todos os endereços anunciados pelo PC em paralelo e devolve o
+     * primeiro que responde ao `/api/info` — com cabo e Wi‑Fi, só um deles
+     * costuma ser alcançável pelo celular.
+     */
+    suspend fun probe(hosts: List<String>, port: Int): Pair<String, JSONObject>? = coroutineScope {
+        val clean = hosts.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (clean.isEmpty()) return@coroutineScope null
+
+        val answers = clean.map { host ->
+            async(Dispatchers.IO) { host to info(host, port) }
+        }.awaitAll()
+
+        answers.firstOrNull { it.second != null }?.let { (host, json) -> host to json!! }
+    }
+
     suspend fun pair(
         host: String,
         port: Int,
         pin: String,
         identity: Identity,
         battery: BatterySnapshot,
+        hosts: List<String> = emptyList(),
     ): PairResult = withContext(Dispatchers.IO) {
         val body = JSONObject()
             .put("pin", pin)
@@ -96,13 +116,22 @@ object PairingApi {
             json.optString("host").ifBlank { "Computador" }
         }
         val serverPort = json.optInt("port", port).takeIf { it in 1..65535 } ?: port
+        val announced = json.optJSONArray("hosts")?.let { array ->
+            (0 until array.length()).mapNotNull { index -> array.optString(index) }
+        }.orEmpty()
+        val candidates = (listOf(host) + announced + hosts)
+            .filter { it.isNotBlank() }
+            .distinct()
 
         PairResult(
             device = PairedDevice(
                 id = deviceId,
                 name = deviceName,
                 key = key,
-                host = json.optString("host").ifBlank { host },
+                // O host que respondeu é o que vale: o `host` da resposta é
+                // só o preferido do PC (pode ser o do cabo, isolado).
+                host = host,
+                hosts = candidates,
                 port = serverPort,
                 type = "desktop",
                 lastSeen = System.currentTimeMillis(),

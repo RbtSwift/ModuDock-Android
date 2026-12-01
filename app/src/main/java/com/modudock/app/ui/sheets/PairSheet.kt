@@ -67,7 +67,7 @@ fun PairSheet(
     pairedIds: Set<String>,
     wifiName: String,
     onDismiss: () -> Unit,
-    onPair: suspend (host: String, port: Int, pin: String) -> PairResult,
+    onPair: suspend (hosts: List<String>, port: Int, pin: String) -> PairResult,
     onPairQr: suspend (String) -> PairResult,
     onRefresh: () -> Unit,
 ) {
@@ -75,6 +75,7 @@ fun PairSheet(
     val scope = rememberCoroutineScope()
 
     var pin by rememberSaveable { mutableStateOf("") }
+    var host by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -104,8 +105,10 @@ fun PairSheet(
     }
 
     fun pairWith(peer: Peer) {
+        selectedId = peer.id
+        host = peer.host
+
         if (pin.length != Protocol.PIN_LENGTH) {
-            selectedId = peer.id
             error = "Digite o PIN de 6 dígitos que aparece no PC."
             return
         }
@@ -113,7 +116,32 @@ fun PairSheet(
         scope.launch {
             busy = true
             error = null
-            val outcome = onPair(peer.host, peer.port, pin)
+            val outcome = onPair(listOf(peer.host), peer.port, pin)
+            busy = false
+            if (outcome.device != null) {
+                onDismiss()
+            } else {
+                error = outcome.error
+            }
+        }
+    }
+
+    // PIN sem descoberta: digita o IP que o PC mostra e o app testa.
+    fun pairWithHost() {
+        val clean = host.trim()
+        if (clean.isEmpty()) {
+            error = "Digite o IP que aparece no PC (ex.: 192.168.1.9)."
+            return
+        }
+        if (pin.length != Protocol.PIN_LENGTH) {
+            error = "Digite o PIN de 6 dígitos que aparece no PC."
+            return
+        }
+
+        scope.launch {
+            busy = true
+            error = null
+            val outcome = onPair(listOf(clean), Protocol.SERVER_PORT, pin)
             busy = false
             if (outcome.device != null) {
                 onDismiss()
@@ -217,6 +245,58 @@ fun PairSheet(
             )
         }
 
+        Spacer(Modifier.height(12.dp))
+
+        OutlinedTextField(
+            value = host,
+            onValueChange = { raw ->
+                host = raw.trim()
+                error = null
+            },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            textStyle = MdText.mono,
+            label = { Text("IP do computador", style = MdText.micro) },
+            placeholder = {
+                Text(
+                    "192.168.1.9",
+                    style = MdText.mono,
+                    color = palette.textMuted.copy(alpha = 0.5f),
+                )
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            shape = RoundedCornerShape(16.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = MdPink,
+                unfocusedBorderColor = palette.outline,
+                focusedContainerColor = palette.surface,
+                unfocusedContainerColor = palette.surface,
+                cursorColor = MdPink,
+            ),
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                "Use quando o PC não aparecer na lista",
+                style = MdText.micro,
+                color = palette.textSecondary,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 4.dp),
+            )
+            MdPill(
+                text = "Parear com este IP",
+                onClick = { pairWithHost() },
+                enabled = !busy && host.isNotBlank() && pin.length == Protocol.PIN_LENGTH,
+            )
+        }
+
         Spacer(Modifier.height(18.dp))
 
         Row(
@@ -275,7 +355,7 @@ fun PairSheet(
                         modifier = Modifier.padding(top = 8.dp),
                     )
                     Text(
-                        "Deixe o ModuDock aberto no PC, na mesma rede Wi-Fi, e toque em procurar.",
+                        "Deixe o Connect aberto no PC, na mesma rede, e toque em Procurar — ou digite o IP acima.",
                         style = MdText.micro,
                         color = palette.textSecondary,
                         textAlign = TextAlign.Center,

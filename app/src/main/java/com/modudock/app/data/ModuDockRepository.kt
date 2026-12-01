@@ -71,6 +71,9 @@ class ModuDockRepository(context: Context) {
     private val lastAttempt = ConcurrentHashMap<String, Long>()
     private val connected = Collections.synchronizedSet(mutableSetOf<String>())
 
+    /** IPs que já falharam para cada PC, para tentar o próximo endereço. */
+    private val failedHosts = ConcurrentHashMap<String, MutableSet<String>>()
+
     private var identity = Identity("", "")
     private var discovery: DiscoveryEngine? = null
     private var fileSender: FileSender? = null
@@ -153,34 +156,45 @@ class ModuDockRepository(context: Context) {
 
     /* -------------------------------------------------------- pareamento */
 
-    suspend fun pair(host: String, port: Int, pin: String): PairResult {
+    /**
+     * Pareia testando todos os endereços do PC: o QR/descoberta lista cabo e
+     * Wi‑Fi, e só um deles é alcançável quando o roteador isola as redes.
+     */
+    suspend fun pair(hosts: List<String>, port: Int, pin: String): PairResult {
         if (identity.id.isBlank()) identity = store.ensureIdentity()
 
-        val cleanHost = host.trim().removePrefix("http://").removeSuffix("/")
+        val candidates = cleanHosts(hosts)
+        if (candidates.isEmpty()) {
+            return PairResult(null, "Informe o IP do computador ou escaneie o QR Code.")
+        }
 
-        // GET /api/info antes do POST: confirma que é um ModuDock no endereço
-        // e evita o erro genérico de conexão recusada.
-        val info = com.modudock.app.net.PairingApi.info(cleanHost, port)
+        // GET /api/info antes do POST: confirma qual endereço responde e que
+        // é mesmo um ModuDock.
+        val (reachable, info) = com.modudock.app.net.PairingApi.probe(candidates, port)
             ?: return PairResult(
                 device = null,
-                error = "Nenhum ModuDock respondeu em $cleanHost:$port. Confira se o PC está com o app aberto.",
+                error = "Nenhum ModuDock respondeu em ${candidates.joinToString(", ")}:$port. " +
+                    "Confira se o PC está com o Connect aberto e na mesma rede.",
             )
+
         if (info.optString("t") != "modudock.info") {
-            return PairResult(null, "O serviço em $cleanHost:$port não é o ModuDock.")
+            return PairResult(null, "O serviço em $reachable:$port não é o ModuDock.")
         }
 
         val result = com.modudock.app.net.PairingApi.pair(
-            host = cleanHost,
+            host = reachable,
             port = port,
             pin = Protocol.normalizePin(pin),
             identity = identity,
             battery = _battery.value,
+            hosts = candidates,
         )
 
         result.device?.let { device ->
             names[device.id] = device.name
             manualOffline.remove(device.id)
             lastAttempt.remove(device.id)
+            failedHosts.remove(device.id)
             store.addPaired(device)
             connect(device)
         }
@@ -188,10 +202,34 @@ class ModuDockRepository(context: Context) {
         return result
     }
 
+    suspend fun pair(host: String, port: Int, pin: String): PairResult =
+        pair(listOf(host), port, pin)
+
     suspend fun pairWithQr(raw: String): PairResult {
         val target = Protocol.parsePairingUri(raw)
             ?: return PairResult(null, "Esse QR Code não é do ModuDock.")
-        return pair(target.host, target.port, target.pin)
+
+        return pair(target.hosts.ifEmpty { listOf(target.host) }, target.port, target.pin)
+    }
+
+    /** Aceita `192.168.1.9`, `192.168.1.9:53320` e o que vier colado num link. */
+    private fun cleanHosts(raw: List<String>): List<String> {
+        val seen = linkedSetOf<String>()
+
+        for (entry in raw.flatMap { it.split(',', ';', ' ', '\n') }) {
+            var host = entry.trim()
+            if (host.isEmpty()) continue
+
+            host = host.substringAfter("://", host)
+            host = host.substringBefore('/')
+            host = host.removePrefix("[").removeSuffix("]")
+            if (host.count { it == ':' } == 1) host = host.substringBefore(':')
+            if (host.isBlank() || host.length > 253) continue
+
+            seen += host
+        }
+
+        return seen.toList()
     }
 
     /* -------------------------------------------------------- conexão */
@@ -235,12 +273,18 @@ class ModuDockRepository(context: Context) {
             listener = object : LinkClient.Listener {
                 override fun onWelcome(packet: JSONObject) {
                     val name = packet.optString("name").ifBlank { device.name }
-                    val host = packet.optString("host").ifBlank { device.host }
                     val port = packet.optInt("port", device.port)
+                    val announced = packet.optJSONArray("hosts")?.let { array ->
+                        (0 until array.length()).mapNotNull { index -> array.optString(index) }
+                    }.orEmpty()
+                    val hosts = (listOf(device.host) + announced + device.hosts)
+                        .filter { it.isNotBlank() }
+                        .distinct()
 
                     names[device.id] = name
                     connected.add(device.id)
                     manualOffline.remove(device.id)
+                    failedHosts.remove(device.id)
                     _connections.update { it + (device.id to ConnectionState.CONNECTED) }
 
                     sendTo(device.id, Protocol.batteryPacket(_battery.value))
@@ -251,7 +295,10 @@ class ModuDockRepository(context: Context) {
                             store.updatePaired(
                                 current.copy(
                                     name = name,
-                                    host = host,
+                                    // O host que abriu a sessão é o que funciona;
+                                    // o `host` do welcome é só o preferido do PC.
+                                    host = device.host,
+                                    hosts = hosts,
                                     port = port,
                                     lastSeen = System.currentTimeMillis(),
                                 ),
@@ -271,6 +318,15 @@ class ModuDockRepository(context: Context) {
                     links.remove(device.id)
                     val wasConnected = connected.remove(device.id)
                     _connections.update { it + (device.id to ConnectionState.OFFLINE) }
+
+                    // Sem welcome, o endereço não serve: a próxima tentativa
+                    // usa outro IP do mesmo PC (cabo/Wi‑Fi).
+                    if (!wasConnected) {
+                        failedHosts
+                            .getOrPut(device.id) { Collections.synchronizedSet(mutableSetOf()) }
+                            .add(device.host)
+                    }
+
                     if (wasConnected) toast("Conexão com ${names[device.id] ?: device.name} encerrada")
                 }
             },
@@ -291,8 +347,15 @@ class ModuDockRepository(context: Context) {
                     if (links.containsKey(device.id) || manualOffline.contains(device.id)) continue
 
                     val peer = peers.firstOrNull { it.id == device.id }
-                    val host = peer?.host ?: device.host
-                    if (host.isBlank()) continue
+                    val candidates = (listOfNotNull(peer?.host) + device.hosts + device.host)
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                    if (candidates.isEmpty()) continue
+
+                    // Pula os IPs que já falharam; se todos falharam, recomeça.
+                    val failed = failedHosts[device.id]
+                    if (failed != null && candidates.all { it in failed }) failed.clear()
+                    val host = candidates.firstOrNull { failed == null || it !in failed } ?: candidates.first()
 
                     val interval = if (peer != null) 8_000L else 45_000L
                     val last = lastAttempt[device.id] ?: 0L

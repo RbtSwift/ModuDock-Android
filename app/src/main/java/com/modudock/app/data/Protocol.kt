@@ -165,7 +165,14 @@ object Protocol {
      * Link do QR Code que o PC mostra no popover do Celular. O app lê host,
      * porta e PIN de uma vez.
      */
-    fun pairingUri(host: String, port: Int, pin: String, id: String?, name: String): String {
+    fun pairingUri(
+        host: String,
+        port: Int,
+        pin: String,
+        id: String?,
+        name: String,
+        hosts: List<String> = emptyList(),
+    ): String {
         val params = mutableListOf(
             "host=${Uri.encode(host)}",
             "port=$port",
@@ -173,6 +180,12 @@ object Protocol {
         )
         if (!id.isNullOrBlank()) params += "id=${Uri.encode(id)}"
         if (name.isNotBlank()) params += "name=${Uri.encode(name)}"
+
+        // Vários IPs do mesmo PC (cabo + Wi‑Fi) vão numa lista só, sem
+        // escapar a vírgula para o QR Code caber no limite do codificador.
+        val all = (listOf(host) + hosts).filter { it.isNotBlank() }.distinct()
+        if (all.size > 1) params += "hosts=${all.joinToString(",")}"
+
         return "modudock://pair?${params.joinToString("&")}"
     }
 
@@ -200,14 +213,26 @@ object Protocol {
         val port = uri.getQueryParameter("port")?.toIntOrNull() ?: SERVER_PORT
         if (port !in 1..65535) return null
 
+        // `hosts` lista todos os endereços do PC; o app testa cada um até
+        // achar o que responde (o do cabo pode estar isolado do Wi‑Fi).
+        val listed = uri.getQueryParameter("hosts")
+            .orEmpty()
+            .split(',', ';', ' ')
+            .map { it.trim() }
+            .filter { isHostLike(it) }
+
         return PairTarget(
             host = host,
             port = port,
             pin = pin,
             id = uri.getQueryParameter("id"),
             name = uri.getQueryParameter("name"),
+            hosts = (listOf(host) + listed).distinct(),
         )
     }
+
+    private fun isHostLike(value: String): Boolean =
+        value.isNotBlank() && value.length <= 253 && value.matches(Regex("[A-Za-z0-9._-]+"))
 
     /** PIN de 6 dígitos, com zeros à esquerda quando o PC mostra `048291`. */
     fun normalizePin(raw: String?): String {
@@ -222,6 +247,8 @@ data class PairTarget(
     val pin: String,
     val id: String? = null,
     val name: String? = null,
+    /** Todos os IPs anunciados pelo PC (host incluído), na ordem de teste. */
+    val hosts: List<String> = emptyList(),
 )
 
 data class Identity(val id: String, val name: String)

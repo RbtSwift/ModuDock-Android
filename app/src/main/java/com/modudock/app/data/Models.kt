@@ -9,6 +9,8 @@ data class PairedDevice(
     val name: String,
     val key: String,
     val host: String = "",
+    /** Outros IPs do mesmo PC, para tentar quando o principal não responde. */
+    val hosts: List<String> = emptyList(),
     val port: Int = Protocol.SERVER_PORT,
     val type: String = "desktop",
     val lastSeen: Long = 0L,
