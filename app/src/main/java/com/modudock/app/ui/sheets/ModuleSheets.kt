@@ -684,6 +684,17 @@ private fun CallsSection(
     onReject: () -> Boolean,
 ) {
     val palette = LocalMdPalette.current
+    val context = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+
+    val callPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { tick++ }
+
+    val callGranted = remember(tick) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) ==
+            PackageManager.PERMISSION_GRANTED
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         MdCard(modifier = Modifier.fillMaxWidth(), padding = 16.dp) {
@@ -721,6 +732,23 @@ private fun CallsSection(
             ),
         ) {
             Text(if (remote.ringing) "Parar o toque" else "Tocar agora (30 s)", style = MdText.pill)
+        }
+
+        if (!callGranted) {
+            MdPill(
+                text = "Permitir acesso a chamadas",
+                onClick = {
+                    callPermission.launch(
+                        arrayOf(
+                            Manifest.permission.READ_PHONE_STATE,
+                            Manifest.permission.ANSWER_PHONE_CALLS,
+                            Manifest.permission.READ_CONTACTS,
+                        ),
+                    )
+                },
+                color = accent,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
         Spacer(Modifier.height(2.dp))

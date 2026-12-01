@@ -1,6 +1,7 @@
 package com.modudock.app.net
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
@@ -22,19 +23,29 @@ object PhoneRinger {
     fun start(context: Context, seconds: Int) {
         stop(context)
 
-        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        // O toque de alarme é o único que o modo silencioso não abafa — é o
+        // que faz o "Localizar Celular" funcionar com o aparelho mudo.
+        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
             ?: return
 
         val tone = runCatching { RingtoneManager.getRingtone(context, uri) }.getOrNull() ?: return
+
+        runCatching {
+            tone.audioAttributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+        }
+
         val manager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
         manager?.let {
             runCatching {
-                previousVolume = it.getStreamVolume(AudioManager.STREAM_RING)
+                previousVolume = it.getStreamVolume(AudioManager.STREAM_ALARM)
                 it.setStreamVolume(
-                    AudioManager.STREAM_RING,
-                    it.getStreamMaxVolume(AudioManager.STREAM_RING),
+                    AudioManager.STREAM_ALARM,
+                    it.getStreamMaxVolume(AudioManager.STREAM_ALARM),
                     0,
                 )
             }
@@ -60,7 +71,7 @@ object PhoneRinger {
         ringtone = null
 
         if (previousVolume >= 0) {
-            runCatching { audio?.setStreamVolume(AudioManager.STREAM_RING, previousVolume, 0) }
+            runCatching { audio?.setStreamVolume(AudioManager.STREAM_ALARM, previousVolume, 0) }
         }
         previousVolume = -1
         audio = null
