@@ -1,0 +1,6 @@
+{
+  "name": "ModuDock",
+  "description": "Protótipo interativo de integração modular entre dispositivos com design GNOME Libadwaita.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
