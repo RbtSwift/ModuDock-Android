@@ -1007,7 +1007,7 @@ class ModuDockRepository(context: Context) {
 
     fun requestSms(): Boolean {
         if (!settingsCache.moduleEnabled(ModuleId.NOTIFICATIONS)) {
-            toast("Ative o módulo Notificações & SMS.")
+            toast("Ative o módulo Notificações e SMS.")
             return false
         }
         return sendCommand(Protocol.Msg.SMS_REQUEST)
@@ -1015,7 +1015,7 @@ class ModuDockRepository(context: Context) {
 
     fun sendSms(to: String, text: String): Boolean {
         if (!settingsCache.moduleEnabled(ModuleId.NOTIFICATIONS)) {
-            toast("Ative o módulo Notificações & SMS.")
+            toast("Ative o módulo Notificações e SMS.")
             return false
         }
         return ensureSms().send(to, text)
