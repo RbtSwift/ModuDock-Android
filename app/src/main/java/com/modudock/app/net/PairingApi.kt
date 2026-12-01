@@ -106,8 +106,10 @@ object PairingApi {
                 port = serverPort,
                 type = "desktop",
                 lastSeen = System.currentTimeMillis(),
-                batteryLevel = battery.level,
-                charging = battery.charging,
+                // O protocolo ainda não publica a bateria do PC: fica nula
+                // até chegar um modudock.battery dele.
+                batteryLevel = null,
+                charging = false,
             ),
             error = null,
         )

@@ -30,8 +30,14 @@ object PhoneRinger {
         val manager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
         manager?.let {
-            previousVolume = it.getStreamVolume(AudioManager.STREAM_RING)
-            it.setStreamVolume(AudioManager.STREAM_RING, it.getStreamMaxVolume(AudioManager.STREAM_RING), 0)
+            runCatching {
+                previousVolume = it.getStreamVolume(AudioManager.STREAM_RING)
+                it.setStreamVolume(
+                    AudioManager.STREAM_RING,
+                    it.getStreamMaxVolume(AudioManager.STREAM_RING),
+                    0,
+                )
+            }
         }
 
         audio = manager

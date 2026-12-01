@@ -15,6 +15,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -73,6 +74,7 @@ class ModuDockRepository(context: Context) {
     private var identity = Identity("", "")
     private var discovery: DiscoveryEngine? = null
     private var fileSender: FileSender? = null
+    private var locateJob: Job? = null
     private var started = false
 
     /* ------------------------------------------------------------ ciclo */
@@ -155,6 +157,18 @@ class ModuDockRepository(context: Context) {
         if (identity.id.isBlank()) identity = store.ensureIdentity()
 
         val cleanHost = host.trim().removePrefix("http://").removeSuffix("/")
+
+        // GET /api/info antes do POST: confirma que é um ModuDock no endereço
+        // e evita o erro genérico de conexão recusada.
+        val info = com.modudock.app.net.PairingApi.info(cleanHost, port)
+            ?: return PairResult(
+                device = null,
+                error = "Nenhum ModuDock respondeu em $cleanHost:$port. Confira se o PC está com o app aberto.",
+            )
+        if (info.optString("t") != "modudock.info") {
+            return PairResult(null, "O serviço em $cleanHost:$port não é o ModuDock.")
+        }
+
         val result = com.modudock.app.net.PairingApi.pair(
             host = cleanHost,
             port = port,
@@ -390,15 +404,9 @@ class ModuDockRepository(context: Context) {
                 )
             }
 
-            Protocol.Msg.RING_START -> {
-                com.modudock.app.net.PhoneRinger.start(appContext, packet.optInt("seconds", 30))
-                _remote.update { it.copy(ringing = true) }
-            }
+            Protocol.Msg.RING_START -> startLocate(packet.optInt("seconds", 30))
 
-            Protocol.Msg.RING_STOP -> {
-                com.modudock.app.net.PhoneRinger.stop(appContext)
-                _remote.update { it.copy(ringing = false) }
-            }
+            Protocol.Msg.RING_STOP -> stopLocate()
 
             Protocol.Msg.RING_STATE -> _remote.update {
                 it.copy(ringing = packet.optBoolean("ringing"))
@@ -518,14 +526,27 @@ class ModuDockRepository(context: Context) {
         fileSender?.send(uri)
     }
 
-    /** Módulo 6: toca o aparelho no volume máximo (teste local do toque). */
+    /** Módulo 6: toca o aparelho no volume máximo por 30 s. */
     fun playLocate() {
-        com.modudock.app.net.PhoneRinger.start(appContext, 30)
-        _remote.update { it.copy(ringing = true) }
+        startLocate(30)
         toast("Tocando no volume máximo por 30 s")
     }
 
+    private fun startLocate(seconds: Int) {
+        val duration = seconds.coerceIn(5, 120)
+        com.modudock.app.net.PhoneRinger.start(appContext, duration)
+        _remote.update { it.copy(ringing = true) }
+
+        locateJob?.cancel()
+        locateJob = scope.launch {
+            delay(duration * 1_000L + 500L)
+            _remote.update { it.copy(ringing = false) }
+        }
+    }
+
     fun stopLocate() {
+        locateJob?.cancel()
+        locateJob = null
         com.modudock.app.net.PhoneRinger.stop(appContext)
         _remote.update { it.copy(ringing = false) }
     }

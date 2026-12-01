@@ -33,36 +33,38 @@ class FileSender(
     private val pending = ConcurrentHashMap<String, Offer>()
 
     fun send(uri: Uri) {
-        val meta = describe(uri)
-        if (meta == null) {
-            onFinished("Não foi possível ler esse arquivo.")
-            return
-        }
+        scope.launch {
+            val meta = describe(uri)
+            if (meta == null) {
+                onFinished("Não foi possível ler esse arquivo.")
+                return@launch
+            }
 
-        val id = UUID.randomUUID().toString()
-        val offer = Offer(uri, meta.first, meta.second)
-        pending[id] = offer
-        onItem(TransferItem(id = id, name = offer.name, size = offer.size, progress = 0))
+            val id = UUID.randomUUID().toString()
+            val offer = Offer(uri, meta.first, meta.second)
+            pending[id] = offer
+            onItem(TransferItem(id = id, name = offer.name, size = offer.size, progress = 0))
 
-        val packet = JSONObject()
-            .put("t", Protocol.Msg.FILE_OFFER)
-            .put("id", id)
-            .put("device", selfName())
-            .put("total", offer.size)
-            .put(
-                "files",
-                JSONArray().put(
-                    JSONObject()
-                        .put("name", offer.name)
-                        .put("rel", offer.name)
-                        .put("size", offer.size),
-                ),
-            )
+            val packet = JSONObject()
+                .put("t", Protocol.Msg.FILE_OFFER)
+                .put("id", id)
+                .put("device", selfName())
+                .put("total", offer.size)
+                .put(
+                    "files",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("name", offer.name)
+                            .put("rel", offer.name)
+                            .put("size", offer.size),
+                    ),
+                )
 
-        if (!send(packet)) {
-            pending.remove(id)
-            onItem(TransferItem(id, offer.name, offer.size, failed = "Sem conexão com o PC"))
-            onFinished("Conecte um computador para enviar arquivos.")
+            if (!send(packet)) {
+                pending.remove(id)
+                onItem(TransferItem(id, offer.name, offer.size, failed = "Sem conexão com o PC"))
+                onFinished("Conecte um computador para enviar arquivos.")
+            }
         }
     }
 
