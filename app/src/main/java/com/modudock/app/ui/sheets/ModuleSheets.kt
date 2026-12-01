@@ -1,8 +1,10 @@
 package com.modudock.app.ui.sheets
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
-import android.provider.Settings
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -21,13 +23,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.CallEnd
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Message
+import androidx.compose.material.icons.outlined.Monitor
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PhoneInTalk
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.VolumeOff
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.Button
@@ -43,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -56,10 +64,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.modudock.app.data.ConnectionState
 import com.modudock.app.data.HistoryEntry
 import com.modudock.app.data.ModuleId
 import com.modudock.app.data.RemoteState
+import com.modudock.app.data.Settings
+import com.modudock.app.data.SmsThread
 import com.modudock.app.data.TransferItem
 import com.modudock.app.ui.components.AdwSwitch
 import com.modudock.app.ui.components.MdCard
@@ -70,11 +81,14 @@ import com.modudock.app.ui.components.accentColor
 import com.modudock.app.ui.theme.LocalMdPalette
 import com.modudock.app.ui.theme.MdPink
 import com.modudock.app.ui.theme.MdText
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
- * Popover de cada recurso do Connect. Os controles que o protocolo já cobre
- * (mídia, volume, toque, armazenamento, tela, arquivos, texto, notificações)
- * falam com o PC pela sessão autenticada; o resto mostra onde ele roda.
+ * Painel de cada módulo do Connect. Todos os controles falam com o PC pela
+ * sessão autenticada (o mesmo `ws://host:53320/ws` do pareamento), e cada
+ * módulo só age enquanto o interruptor dele estiver ligado na aba Módulos.
  */
 @Composable
 fun ModuleSheet(
@@ -84,21 +98,29 @@ fun ModuleSheet(
     remote: RemoteState,
     transfers: List<TransferItem>,
     recentTexts: List<HistoryEntry>,
+    settings: Settings,
+    smsThreads: List<SmsThread>,
     onDismiss: () -> Unit,
     onSendText: (String) -> Boolean,
-    onSendFile: (Uri) -> Unit,
+    onSendFiles: (List<Uri>) -> Unit,
+    onAutoAccept: (Boolean) -> Unit,
+    onClipboardSync: (Boolean) -> Unit,
     onMedia: (String) -> Boolean,
     onVolume: (Int) -> Boolean,
     onMute: (Boolean) -> Boolean,
     onLocate: () -> Boolean,
     onStopLocate: () -> Boolean,
+    onAnswerCall: () -> Boolean,
+    onRejectCall: () -> Boolean,
     onRequestStorage: () -> Boolean,
     onStartMirror: () -> Boolean,
     onStopMirror: () -> Boolean,
     onRequestMedia: () -> Boolean,
+    onRequestSms: () -> Boolean,
 ) {
     val palette = LocalMdPalette.current
     val accent = accentColor(module.accent)
+    val connected = connection == ConnectionState.CONNECTED
 
     MdSheet(onDismiss = onDismiss) {
         SheetHeader(
@@ -109,7 +131,7 @@ fun ModuleSheet(
 
         Spacer(Modifier.height(14.dp))
 
-        if (connection != ConnectionState.CONNECTED) {
+        if (!connected) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -129,21 +151,28 @@ fun ModuleSheet(
         when (module) {
             ModuleId.FILES -> FilesSection(
                 transfers = transfers,
-                connected = connection == ConnectionState.CONNECTED,
+                connected = connected,
                 accent = accent,
-                onSendFile = onSendFile,
+                autoAccept = settings.autoAcceptFiles,
+                onAutoAccept = onAutoAccept,
+                onSendFiles = onSendFiles,
             )
 
             ModuleId.CLIPBOARD -> ClipboardSection(
                 recent = recentTexts,
-                connected = connection == ConnectionState.CONNECTED,
+                connected = connected,
                 accent = accent,
+                sync = settings.clipboardSync,
+                onSync = onClipboardSync,
                 onSendText = onSendText,
             )
 
             ModuleId.NOTIFICATIONS -> NotificationsSection(
                 forwarded = remote.notificationCount,
                 accent = accent,
+                smsThreads = smsThreads,
+                connected = connected,
+                onRequestSms = onRequestSms,
             )
 
             ModuleId.MEDIA -> MediaSection(
@@ -156,10 +185,12 @@ fun ModuleSheet(
             )
 
             ModuleId.CALLS -> CallsSection(
-                ringing = remote.ringing,
+                remote = remote,
                 accent = accent,
                 onLocate = onLocate,
                 onStopLocate = onStopLocate,
+                onAnswer = onAnswerCall,
+                onReject = onRejectCall,
             )
 
             ModuleId.STORAGE -> StorageSection(
@@ -180,19 +211,26 @@ fun ModuleSheet(
     }
 }
 
+/* --------------------------------------------------------------- módulo 1 */
+
 @Composable
 private fun FilesSection(
     transfers: List<TransferItem>,
     connected: Boolean,
     accent: Color,
-    onSendFile: (Uri) -> Unit,
+    autoAccept: Boolean,
+    onAutoAccept: (Boolean) -> Unit,
+    onSendFiles: (List<Uri>) -> Unit,
 ) {
     val palette = LocalMdPalette.current
-    var autoAccept by rememberSaveable { mutableStateOf(true) }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) onSendFile(uri)
-    }
+    val files = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris -> if (uris.isNotEmpty()) onSendFiles(uris) }
+
+    val folder = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri -> if (uri != null) onSendFiles(listOf(uri)) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         MdCard(modifier = Modifier.fillMaxWidth(), padding = 14.dp) {
@@ -205,32 +243,52 @@ private fun FilesSection(
                         color = palette.textSecondary,
                     )
                 }
-                AdwSwitch(checked = autoAccept, onCheckedChange = { autoAccept = it })
+                AdwSwitch(checked = autoAccept, onCheckedChange = onAutoAccept)
             }
         }
 
-        Button(
-            onClick = { picker.launch(arrayOf("*/*")) },
-            enabled = connected,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp),
-            shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = accent,
-                contentColor = Color.White,
-                disabledContainerColor = accent.copy(alpha = 0.4f),
-            ),
-        ) {
-            Text("Escolher arquivo para enviar", style = MdText.pill)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = { files.launch(arrayOf("*/*")) },
+                enabled = connected,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp),
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = accent,
+                    contentColor = Color.White,
+                    disabledContainerColor = accent.copy(alpha = 0.4f),
+                ),
+            ) {
+                Text("Arquivos", style = MdText.pill)
+            }
+
+            Button(
+                onClick = { folder.launch(null) },
+                enabled = connected,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp),
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = accent.copy(alpha = 0.15f),
+                    contentColor = accent,
+                    disabledContainerColor = accent.copy(alpha = 0.08f),
+                ),
+            ) {
+                Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Pasta", style = MdText.pill)
+            }
         }
 
-        Note("Os arquivos chegam em ~/Downloads/ModuDock no PC, com a estrutura de pastas preservada.")
+        Note("Vários arquivos, pastas inteiras e APKs viajam sem compressão. Os recebidos vão para Downloads/ModuDock, com as pastas preservadas.")
 
         if (transfers.isNotEmpty()) {
             SectionTitle("Nesta sessão")
             MdCard(modifier = Modifier.fillMaxWidth(), padding = 14.dp) {
-                transfers.forEach { item ->
+                transfers.take(8).forEach { item ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -241,7 +299,7 @@ private fun FilesSection(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                item.failed ?: if (item.done) "Enviado" else "${item.progress}%",
+                                item.failed ?: if (item.done) "Concluído" else "${item.progress}%",
                                 style = MdText.micro,
                                 color = if (item.failed != null) Color(0xFFF66151) else palette.textSecondary,
                             )
@@ -266,17 +324,35 @@ private fun FilesSection(
     }
 }
 
+/* --------------------------------------------------------------- módulo 2 */
+
 @Composable
 private fun ClipboardSection(
     recent: List<HistoryEntry>,
     connected: Boolean,
     accent: Color,
+    sync: Boolean,
+    onSync: (Boolean) -> Unit,
     onSendText: (String) -> Boolean,
 ) {
     val palette = LocalMdPalette.current
     var text by rememberSaveable { mutableStateOf("") }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        MdCard(modifier = Modifier.fillMaxWidth(), padding = 14.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Sincronização automática", style = MdText.cardTitle, color = palette.textPrimary)
+                    Text(
+                        "Espelha a área de transferência nos dois sentidos, sem eco.",
+                        style = MdText.micro,
+                        color = palette.textSecondary,
+                    )
+                }
+                AdwSwitch(checked = sync, onCheckedChange = onSync)
+            }
+        }
+
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },
@@ -315,7 +391,7 @@ private fun ClipboardSection(
         if (recent.isNotEmpty()) {
             SectionTitle("Textos recentes")
             MdCard(modifier = Modifier.fillMaxWidth()) {
-                recent.take(4).forEachIndexed { index, entry ->
+                recent.take(4).forEach { entry ->
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                         Text(
                             entry.title,
@@ -326,24 +402,34 @@ private fun ClipboardSection(
                         )
                         Text(entry.detail, style = MdText.micro, color = palette.textSecondary)
                     }
-                    if (index < minOf(3, recent.lastIndex)) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(1.dp)
-                                .background(palette.divider),
-                        )
-                    }
                 }
             }
         }
     }
 }
 
+/* --------------------------------------------------------------- módulo 3 */
+
 @Composable
-private fun NotificationsSection(forwarded: Int, accent: Color) {
+private fun NotificationsSection(
+    forwarded: Int,
+    accent: Color,
+    smsThreads: List<SmsThread>,
+    connected: Boolean,
+    onRequestSms: () -> Boolean,
+) {
     val palette = LocalMdPalette.current
     val context = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+
+    val smsPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { tick++ }
+
+    val smsGranted = remember(tick) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) ==
+            PackageManager.PERMISSION_GRANTED
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         MdCard(modifier = Modifier.fillMaxWidth(), padding = 16.dp) {
@@ -373,7 +459,7 @@ private fun NotificationsSection(forwarded: Int, accent: Color) {
             onClick = {
                 runCatching {
                     context.startActivity(
-                        Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                        Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     )
                 }
@@ -387,9 +473,92 @@ private fun NotificationsSection(forwarded: Int, accent: Color) {
             Text("Abrir acesso a notificações", style = MdText.pill)
         }
 
-        Note("Com o acesso concedido, cada notificação vira um aviso nativo no PC, com Responder e Dispensar. SMS exige o app de mensagens padrão e fica para a Etapa 2.")
+        Note("Com o acesso concedido, cada aviso vira uma notificação no PC com Responder (Resposta Rápida) e Dispensar — dispensar aqui também sincroniza.")
+
+        SectionTitle("SMS")
+        MdCard(modifier = Modifier.fillMaxWidth(), padding = 16.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.15f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Outlined.Message, contentDescription = null, tint = accent)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Conversas no PC", style = MdText.cardTitle, color = palette.textPrimary)
+                    Text(
+                        if (smsGranted) "${smsThreads.size} conversas carregadas" else "Permissão de SMS pendente",
+                        style = MdText.micro,
+                        color = palette.textSecondary,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MdPill(
+                    text = if (smsGranted) "Atualizar" else "Permitir SMS",
+                    onClick = {
+                        if (smsGranted) {
+                            onRequestSms()
+                        } else {
+                            smsPermission.launch(
+                                arrayOf(
+                                    Manifest.permission.READ_SMS,
+                                    Manifest.permission.SEND_SMS,
+                                    Manifest.permission.RECEIVE_SMS,
+                                ),
+                            )
+                        }
+                    },
+                    color = accent,
+                    modifier = Modifier.weight(1f),
+                )
+
+                if (smsGranted && connected) {
+                    MdPill(
+                        text = "Ler conversas",
+                        onClick = { onRequestSms() },
+                        color = accent.copy(alpha = 0.15f),
+                        textColor = accent,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        smsThreads.take(6).forEach { thread ->
+            MdCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
+                Text(
+                    thread.title(),
+                    style = MdText.item,
+                    color = palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    thread.preview,
+                    style = MdText.micro,
+                    color = palette.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${thread.count} mensagens · ${time(thread.time)}",
+                    style = MdText.micro,
+                    color = palette.textMuted,
+                )
+            }
+        }
     }
 }
+
+/* --------------------------------------------------------------- módulo 4 */
 
 @Composable
 private fun MediaSection(
@@ -409,11 +578,7 @@ private fun MediaSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
-                .background(
-                    Brush.linearGradient(
-                        listOf(accent, Color(0xFF813D9C)),
-                    ),
-                )
+                .background(Brush.linearGradient(listOf(accent, Color(0xFF813D9C))))
                 .padding(16.dp),
         ) {
             Column {
@@ -469,7 +634,7 @@ private fun MediaSection(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     if (remote.muted == true) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp,
-                    contentDescription = null,
+                    contentDescription = "Mudo",
                     tint = palette.textSecondary,
                     modifier = Modifier
                         .size(18.dp)
@@ -500,19 +665,23 @@ private fun MediaSection(
         MdPill(
             text = "Pedir estado do PC",
             onClick = { onRequest() },
-            color = accent,
+            color = accent.copy(alpha = 0.15f),
             textColor = accent,
             modifier = Modifier.fillMaxWidth(),
         )
     }
 }
 
+/* --------------------------------------------------------------- módulo 5 */
+
 @Composable
 private fun CallsSection(
-    ringing: Boolean,
+    remote: RemoteState,
     accent: Color,
     onLocate: () -> Boolean,
     onStopLocate: () -> Boolean,
+    onAnswer: () -> Boolean,
+    onReject: () -> Boolean,
 ) {
     val palette = LocalMdPalette.current
 
@@ -541,22 +710,72 @@ private fun CallsSection(
         }
 
         Button(
-            onClick = { if (ringing) onStopLocate() else onLocate() },
+            onClick = { if (remote.ringing) onStopLocate() else onLocate() },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp),
             shape = CircleShape,
             colors = ButtonDefaults.buttonColors(
-                containerColor = if (ringing) Color(0xFFC01C28) else accent,
+                containerColor = if (remote.ringing) Color(0xFFC01C28) else accent,
                 contentColor = Color.White,
             ),
         ) {
-            Text(if (ringing) "Parar o toque" else "Tocar agora (30 s)", style = MdText.pill)
+            Text(if (remote.ringing) "Parar o toque" else "Tocar agora (30 s)", style = MdText.pill)
+        }
+
+        Spacer(Modifier.height(2.dp))
+        SectionTitle("Chamadas")
+
+        MdCard(modifier = Modifier.fillMaxWidth(), padding = 16.dp) {
+            Text(
+                "As chamadas que chegam no celular viram um aviso na dock. Quem atende, recusa e silencia é o Android — os botões abaixo mandam a ação pela sessão.",
+                style = MdText.micro,
+                color = palette.textSecondary,
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = { onAnswer() },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF26A269),
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    Icon(Icons.Outlined.Call, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Atender", style = MdText.pill)
+                }
+
+                Button(
+                    onClick = { onReject() },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFC01C28).copy(alpha = 0.14f),
+                        contentColor = Color(0xFFC01C28),
+                    ),
+                ) {
+                    Icon(Icons.Outlined.CallEnd, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Recusar", style = MdText.pill)
+                }
+            }
+
         }
 
         Note("O PC também dispara este toque pelo módulo Chamadas: o aparelho atende ao modudock.ring.start e para no ring.stop.")
     }
 }
+
+/* --------------------------------------------------------------- módulo 6 */
 
 @Composable
 private fun StorageSection(
@@ -565,9 +784,31 @@ private fun StorageSection(
     onRequest: () -> Boolean,
 ) {
     val palette = LocalMdPalette.current
-    val storage = remote.storage
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        MdCard(modifier = Modifier.fillMaxWidth(), padding = 16.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.15f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Outlined.Storage, contentDescription = null, tint = accent)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Servidor no celular", style = MdText.cardTitle, color = palette.textPrimary)
+                    Text(
+                        "WebDAV autenticado na rede local, sem nuvem.",
+                        style = MdText.micro,
+                        color = palette.textSecondary,
+                    )
+                }
+            }
+        }
+
         Button(
             onClick = { onRequest() },
             modifier = Modifier
@@ -576,22 +817,49 @@ private fun StorageSection(
             shape = CircleShape,
             colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.White),
         ) {
-            Text("Pedir endereço do PC", style = MdText.pill)
+            Text("Subir servidor e avisar o PC", style = MdText.pill)
         }
 
-        if (storage == null) {
-            Note("O PC anuncia um servidor SFTP/WebDAV autenticado e o Nautilus monta pelo GVfs. Peça o endereço para ver os dados da sessão.")
-        } else {
+        val local = remote.localStorage
+        if (local != null) {
             MdCard(modifier = Modifier.fillMaxWidth(), padding = 16.dp) {
-                InfoRow("Protocolo", storage.protocol.uppercase())
-                InfoRow("Host", storage.host)
-                InfoRow("Porta", storage.port.toString())
-                InfoRow("Usuário", storage.user)
-                InfoRow("Caminho", storage.path)
+                InfoRow("Endereço", "dav://${local.host}:${local.port}")
+                InfoRow("Usuário", local.user)
+                InfoRow("Raiz", local.path.ifBlank { "/" })
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "No Fedora, o GVfs monta pelo Nautilus; o PC recebe o endereço e a senha automaticamente.",
+                    style = MdText.micro,
+                    color = palette.textSecondary,
+                )
             }
+        } else {
+            Note("O servidor sobe sob demanda e a raiz é o armazenamento interno quando o acesso a todos os arquivos está concedido.")
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val context = LocalContext.current
+            MdPill(
+                text = "Conceder acesso a todos os arquivos",
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(
+                                android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:${context.packageName}"),
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                },
+                color = accent.copy(alpha = 0.15f),
+                textColor = accent,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
+
+/* --------------------------------------------------------------- módulo 7 */
 
 @Composable
 private fun MirrorSection(
@@ -601,6 +869,7 @@ private fun MirrorSection(
     onStop: () -> Boolean,
 ) {
     val palette = LocalMdPalette.current
+    val context = LocalContext.current
     var quality by rememberSaveable { mutableStateOf("1080p") }
     var scope by rememberSaveable { mutableStateOf("full") }
     val mirroring = remote.screen.mirroring
@@ -634,7 +903,7 @@ private fun MirrorSection(
             ) {
                 Column {
                     Text(
-                        "Espelhando ${remote.screen.name.ifBlank { "a tela do PC" }}",
+                        "Espelhando ${remote.screen.name.ifBlank { "a tela do Android" }}",
                         style = MdText.micro,
                         color = Color.White,
                     )
@@ -664,7 +933,22 @@ private fun MirrorSection(
             Text(if (mirroring) "Encerrar Transmissão" else "Iniciar Transmissão", style = MdText.pill)
         }
 
-        Note("O PC abre a tela do Android pelo scrcpy sobre ADB Wi-Fi, numa janela normal do GNOME.")
+        MdPill(
+            text = "Abrir opções do desenvolvedor",
+            onClick = {
+                runCatching {
+                    context.startActivity(
+                        Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            },
+            color = accent.copy(alpha = 0.15f),
+            textColor = accent,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Note("O app oferece o endereço ADB (ip:5555) e o PC abre a tela pelo scrcpy. Sem a Depuração sem fio ligada, a dock recebe o motivo em vez de um endereço falso.")
     }
 }
 
@@ -767,4 +1051,9 @@ private fun Choice(label: String, selected: Boolean, accent: Color, onClick: () 
             maxLines = 1,
         )
     }
+}
+
+private fun time(millis: Long): String {
+    if (millis <= 0) return "—"
+    return SimpleDateFormat("HH:mm", Locale.forLanguageTag("pt-BR")).format(Date(millis))
 }

@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -88,6 +90,7 @@ fun ModuDockRoot(vm: MainViewModel) {
     val connections by vm.connections.collectAsStateWithLifecycle()
     val remote by vm.remote.collectAsStateWithLifecycle()
     val transfers by vm.transfers.collectAsStateWithLifecycle()
+    val smsThreads by vm.smsThreads.collectAsStateWithLifecycle()
 
     var screen by rememberSaveable { mutableStateOf("device") }
     var subTab by rememberSaveable { mutableStateOf("device") }
@@ -170,6 +173,23 @@ fun ModuDockRoot(vm: MainViewModel) {
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    // Deslizar na área principal troca de aba: para a esquerda
+                    // vai para Módulos, para a direita volta para Dispositivo.
+                    .pointerInput(screen) {
+                        var travelled = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { travelled = 0f },
+                            onDragCancel = { travelled = 0f },
+                            onDragEnd = {
+                                val threshold = 64.dp.toPx()
+                                when {
+                                    travelled <= -threshold -> screen = "modules"
+                                    travelled >= threshold -> screen = "device"
+                                }
+                            },
+                            onHorizontalDrag = { _, drag -> travelled += drag },
+                        )
+                    }
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 122.dp),
@@ -241,7 +261,7 @@ fun ModuDockRoot(vm: MainViewModel) {
             transfers = transfers,
             onDismiss = { quickOpen = false },
             onSendText = { text -> vm.sendText(text) },
-            onSendFile = { uri -> vm.sendFile(uri) },
+            onSendFiles = { uris -> vm.sendFiles(uris) },
         )
     }
 
@@ -282,18 +302,25 @@ fun ModuDockRoot(vm: MainViewModel) {
             remote = remote,
             transfers = transfers,
             recentTexts = history.filter { it.type == "clipboard" }.take(4),
+            settings = settings,
+            smsThreads = smsThreads,
             onDismiss = { openModuleKey = null },
             onSendText = { text -> vm.sendText(text) },
-            onSendFile = { uri -> vm.sendFile(uri) },
+            onSendFiles = { uris -> vm.sendFiles(uris) },
+            onAutoAccept = { enabled -> vm.setAutoAcceptFiles(enabled) },
+            onClipboardSync = { enabled -> vm.setClipboardSync(enabled) },
             onMedia = { action -> vm.mediaCommand(action) },
             onVolume = { percent -> vm.setVolume(percent) },
             onMute = { muted -> vm.mute(muted) },
             onLocate = { vm.playLocate() },
             onStopLocate = { vm.stopLocate() },
+            onAnswerCall = { vm.answerCall() },
+            onRejectCall = { vm.rejectCall() },
             onRequestStorage = { vm.requestStorage() },
             onStartMirror = { vm.startMirror() },
             onStopMirror = { vm.stopMirror() },
             onRequestMedia = { vm.requestMedia() },
+            onRequestSms = { vm.requestSms() },
         )
     }
 }

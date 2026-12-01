@@ -54,16 +54,18 @@ fun QuickSendSheet(
     transfers: List<TransferItem>,
     onDismiss: () -> Unit,
     onSendText: (String) -> Boolean,
-    onSendFile: (Uri) -> Unit,
+    onSendFiles: (List<Uri>) -> Unit,
 ) {
     val palette = LocalMdPalette.current
 
     var tab by rememberSaveable { mutableStateOf("text") }
     var text by rememberSaveable { mutableStateOf("") }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            onSendFile(uri)
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            onSendFiles(uris)
             onDismiss()
         }
     }
@@ -204,7 +206,7 @@ fun QuickSendSheet(
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Escolher arquivo", style = MdText.cardTitle, color = palette.textPrimary)
+                        Text("Escolher arquivos", style = MdText.cardTitle, color = palette.textPrimary)
                         Text(
                             "Vai direto para ~/Downloads/ModuDock no PC.",
                             style = MdText.micro,

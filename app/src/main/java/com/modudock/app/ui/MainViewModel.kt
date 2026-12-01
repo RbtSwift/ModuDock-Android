@@ -39,6 +39,7 @@ class MainViewModel(private val repository: ModuDockRepository) : ViewModel() {
     val battery = repository.battery
     val remote = repository.remote
     val transfers = repository.transfers
+    val smsThreads = repository.smsThreads
     val events = repository.events
 
     suspend fun pair(hosts: List<String>, port: Int, pin: String): PairResult =
@@ -53,6 +54,8 @@ class MainViewModel(private val repository: ModuDockRepository) : ViewModel() {
     fun forget(id: String) = repository.forgetDevice(id)
 
     fun sendText(text: String): Boolean = repository.sendText(text)
+
+    fun sendFiles(uris: List<Uri>) = repository.sendFiles(uris)
 
     fun sendFile(uri: Uri) = repository.sendFile(uri)
 
@@ -74,6 +77,9 @@ class MainViewModel(private val repository: ModuDockRepository) : ViewModel() {
     fun setClipboardSync(enabled: Boolean) =
         viewModelScope.launch { repository.setClipboardSync(enabled) }
 
+    fun setAutoAcceptFiles(enabled: Boolean) =
+        viewModelScope.launch { repository.setAutoAcceptFiles(enabled) }
+
     fun notify(text: String) = repository.notify(text)
 
     fun mediaCommand(action: String): Boolean = repository.mediaCommand(action)
@@ -92,7 +98,19 @@ class MainViewModel(private val repository: ModuDockRepository) : ViewModel() {
         return true
     }
 
+    fun answerCall(): Boolean = repository.answerCall()
+
+    fun rejectCall(): Boolean = repository.rejectCall()
+
+    fun muteCall(): Boolean = repository.muteCall()
+
+    fun requestSms(): Boolean = repository.requestSms()
+
+    fun sendSms(to: String, text: String): Boolean = repository.sendSms(to, text)
+
     fun requestStorage(): Boolean = repository.requestStorage()
+
+    fun stopStorage() = repository.stopStorage()
 
     fun startMirror(): Boolean = repository.startMirror()
 

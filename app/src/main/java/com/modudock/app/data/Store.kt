@@ -35,6 +35,7 @@ class Store(private val context: Context) {
         val ACTIVE = stringPreferencesKey("active_device")
         val CLIPBOARD_SYNC = booleanPreferencesKey("clipboard_sync")
         val BATTERY_REPORT = booleanPreferencesKey("battery_report")
+        val AUTO_ACCEPT = booleanPreferencesKey("auto_accept_files")
     }
 
     private val json = Json {
@@ -47,13 +48,14 @@ class Store(private val context: Context) {
 
     val settings: Flow<Settings> = preferences.map { prefs ->
         Settings(
-            theme = prefs[Keys.THEME] ?: "light",
+            theme = prefs[Keys.THEME] ?: "system",
             modules = decodeModules(prefs[Keys.MODULES]),
             deviceId = prefs[Keys.DEVICE_ID].orEmpty(),
             deviceName = prefs[Keys.DEVICE_NAME] ?: defaultName(),
             activeDeviceId = prefs[Keys.ACTIVE],
             clipboardSync = prefs[Keys.CLIPBOARD_SYNC] ?: false,
             batteryReporting = prefs[Keys.BATTERY_REPORT] ?: true,
+            autoAcceptFiles = prefs[Keys.AUTO_ACCEPT] ?: true,
         )
     }
 
@@ -107,6 +109,10 @@ class Store(private val context: Context) {
 
     suspend fun setBatteryReporting(enabled: Boolean) {
         context.modudockDataStore.edit { it[Keys.BATTERY_REPORT] = enabled }
+    }
+
+    suspend fun setAutoAcceptFiles(enabled: Boolean) {
+        context.modudockDataStore.edit { it[Keys.AUTO_ACCEPT] = enabled }
     }
 
     suspend fun setDeviceName(name: String) {

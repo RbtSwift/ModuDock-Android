@@ -53,8 +53,16 @@ object Protocol {
         const val CLIPBOARD_OPEN = "modudock.clipboard.open"
 
         const val NOTIFICATION_POST = "modudock.notification.post"
+        const val NOTIFICATION_LIST = "modudock.notification.list"
         const val NOTIFICATION_DISMISS = "modudock.notification.dismiss"
+        const val NOTIFICATION_DISMISSED = "modudock.notification.dismissed"
         const val NOTIFICATION_REPLY = "modudock.notification.reply"
+
+        const val SMS_REQUEST = "modudock.sms.request"
+        const val SMS_THREADS = "modudock.sms.threads"
+        const val SMS_SEND = "modudock.sms.send"
+        const val SMS_SENT = "modudock.sms.sent"
+        const val SMS_RECEIVED = "modudock.sms.received"
 
         const val MEDIA_COMMAND = "modudock.media.command"
         const val MEDIA_REQUEST = "modudock.media.request"

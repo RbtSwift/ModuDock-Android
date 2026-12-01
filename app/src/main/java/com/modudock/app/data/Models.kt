@@ -42,14 +42,18 @@ data class HistoryEntry(
 )
 
 data class Settings(
-    val theme: String = "light",
+    /** "system" acompanha o modo escuro do Android desde a primeira abertura. */
+    val theme: String = "system",
     val modules: Map<String, Boolean> = ModuleId.defaults(),
     val deviceId: String = "",
     val deviceName: String = "",
     val activeDeviceId: String? = null,
     val clipboardSync: Boolean = false,
     val batteryReporting: Boolean = true,
-)
+    val autoAcceptFiles: Boolean = true,
+) {
+    fun moduleEnabled(id: ModuleId): Boolean = modules[id.key] == true
+}
 
 enum class ConnectionState { OFFLINE, CONNECTING, CONNECTED }
 
@@ -68,7 +72,19 @@ data class MediaState(
     val artist: String = "",
     val album: String = "",
     val app: String = "",
+    val position: Long = 0L,
 )
+
+/** Conversa de SMS mostrada no painel do Módulo 5. */
+data class SmsThread(
+    val address: String,
+    val name: String = "",
+    val preview: String = "",
+    val time: Long = 0L,
+    val count: Int = 0,
+) {
+    fun title(): String = name.ifBlank { address }
+}
 
 data class StorageInfo(
     val protocol: String = "",
@@ -91,6 +107,8 @@ data class RemoteState(
     val muted: Boolean? = null,
     val volumeBackend: String = "",
     val storage: StorageInfo? = null,
+    /** Servidor WebDAV que este celular está oferecendo ao PC. */
+    val localStorage: StorageInfo? = null,
     val screen: ScreenState = ScreenState(),
     val ringing: Boolean = false,
     val notificationCount: Int = 0,

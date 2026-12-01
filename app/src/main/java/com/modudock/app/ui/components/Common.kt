@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,9 +34,16 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.painterResource
@@ -205,6 +213,9 @@ fun SheetHeader(
     }
 }
 
+/** Quantos pixels de puxada para baixo fecham a folha. */
+private const val DISMISS_PULL_PX = 90f
+
 /** Bottom sheet arrastável, com o visual do protótipo. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -214,6 +225,32 @@ fun MdSheet(
 ) {
     val palette = LocalMdPalette.current
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scroll = rememberScrollState()
+
+    // Arrastar para baixo em qualquer ponto da folha fecha na hora: o gesto
+    // só conta quando o conteúdo já está no topo (senão é rolagem normal).
+    val pulled = remember { mutableFloatStateOf(0f) }
+    val pullToDismiss = object : NestedScrollConnection {
+        override fun onPostScroll(
+            consumed: Offset,
+            available: Offset,
+            source: NestedScrollSource,
+        ): Offset {
+            when {
+                available.y > 0f && consumed.y == 0f -> {
+                    pulled.floatValue += available.y
+                    if (pulled.floatValue >= DISMISS_PULL_PX) {
+                        pulled.floatValue = 0f
+                        onDismiss()
+                    }
+                }
+
+                available.y < 0f -> pulled.floatValue = 0f
+            }
+
+            return Offset.Zero
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -236,7 +273,8 @@ fun MdSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .nestedScroll(pullToDismiss)
+                .verticalScroll(scroll)
                 .navigationBarsPadding()
                 .imePadding()
                 .padding(horizontal = 20.dp)
