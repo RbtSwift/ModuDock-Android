@@ -127,11 +127,13 @@ fun ModuDockRoot(vm: MainViewModel) {
     // justamente o que explica um pareamento que não passa.
     val wifiName = remember {
         val ssid = WifiHelper.name(context)
-        val ip = NetInfo.localIpv4()
+        // O gateway entra junto: é ele que revela um repetidor em modo
+        // roteador (mesma faixa, outro DHCP) quando o pareamento não passa.
+        val local = NetInfo.localNet(context)?.label().orEmpty()
 
         when {
-            ssid == "Rede local" && ip.isNotBlank() -> ip
-            ip.isNotBlank() -> "$ssid · $ip"
+            ssid == "Rede local" && local.isNotBlank() -> local
+            local.isNotBlank() -> "$ssid · $local"
             else -> ssid
         }
     }

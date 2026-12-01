@@ -173,16 +173,7 @@ class ModuDockRepository(context: Context) {
         val (reachable, info) = com.modudock.app.net.PairingApi.probe(candidates, port)
             ?: return PairResult(
                 device = null,
-                error = buildString {
-                    append("Nenhum ModuDock respondeu em ${candidates.joinToString(", ")}:$port.")
-                    val local = com.modudock.app.net.NetInfo.localIpv4()
-                    if (local.isNotBlank()) append(" Este celular está em $local.")
-                    append(
-                        " Confira se o PC está com o Connect aberto e se o wi-fi" +
-                            " está na mesma faixa do PC (roteador que isola wi-fi do cabo" +
-                            " bloqueia o pareamento).",
-                    )
-                },
+                error = com.modudock.app.net.NetInfo.unreachableHint(candidates, port, appContext),
             )
 
         if (info.optString("t") != "modudock.info") {
