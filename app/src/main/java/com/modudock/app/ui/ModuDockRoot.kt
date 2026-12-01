@@ -58,6 +58,7 @@ import com.modudock.app.data.ConnectionState
 import com.modudock.app.data.HistoryEntry
 import com.modudock.app.data.ModuleId
 import com.modudock.app.data.RemoteState
+import com.modudock.app.net.NetInfo
 import com.modudock.app.data.TransferItem
 import com.modudock.app.data.UiEvent
 import com.modudock.app.ui.components.ModuDockLogo
@@ -122,7 +123,18 @@ fun ModuDockRoot(vm: MainViewModel) {
         }
     }
 
-    val wifiName = remember { WifiHelper.name(context) }
+    // SSID exige permissão de localização no Android; o IP local não, e é
+    // justamente o que explica um pareamento que não passa.
+    val wifiName = remember {
+        val ssid = WifiHelper.name(context)
+        val ip = NetInfo.localIpv4()
+
+        when {
+            ssid == "Rede local" && ip.isNotBlank() -> ip
+            ip.isNotBlank() -> "$ssid · $ip"
+            else -> ssid
+        }
+    }
     val active = paired.firstOrNull { it.id == settings.activeDeviceId } ?: paired.firstOrNull()
     val activePeer = peers.firstOrNull { it.id == active?.id }
     val shownDevice = active?.copy(
